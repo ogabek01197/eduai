@@ -156,6 +156,55 @@
     .ep-title{align-items:flex-start;flex-direction:column}
   }
   @media(prefers-reduced-motion:reduce){.ep-stat{animation:none}}
+
+  /* Sidebar boshqaruvi */
+  .ep-menu-toggle{
+    display:inline-flex;align-items:center;justify-content:center;
+    font-size:21px;font-weight:700;
+  }
+  .ep-overlay{display:none}
+
+  .ep.collapsed{grid-template-columns:76px minmax(0,1fr)}
+  .ep.collapsed .ep-side{padding:20px 8px}
+  .ep.collapsed .ep-brand{font-size:19px;text-align:center;padding:0 0 15px}
+  .ep.collapsed .ep-profile{justify-content:center;padding:8px 2px}
+  .ep.collapsed .ep-profile>div:last-child,
+  .ep.collapsed .ep-nav button span:nth-child(2),
+  .ep.collapsed .ep-side-foot{display:none}
+  .ep.collapsed .ep-nav button{justify-content:center;padding:13px 5px}
+  .ep.collapsed .ep-nav button span:first-child{font-size:20px}
+
+  @media(max-width:800px){
+    .ep{grid-template-columns:minmax(0,1fr)!important;min-height:80dvh}
+    .ep-side{
+      position:fixed;z-index:1002;top:0;left:0;bottom:0;
+      width:min(290px,85vw);height:100dvh;overflow-y:auto;
+      padding:22px 14px!important;gap:18px;
+      transform:translateX(-110%);
+      transition:transform .28s ease;
+      box-shadow:12px 0 35px #0003;
+    }
+    .ep.menu-open .ep-side{transform:translateX(0)}
+    .ep-brand,.ep-profile,.ep-side-foot{display:flex}
+    .ep-brand{display:block}
+    .ep-nav{display:grid;overflow:visible;gap:5px}
+    .ep-nav button{width:100%;flex:auto;padding:12px;font-size:14px}
+    .ep-nav button span:nth-child(2){display:inline}
+    .ep-nav button:hover{transform:none}
+    .ep-overlay{
+      display:block;position:fixed;inset:0;z-index:1001;
+      background:#080e20a8;opacity:0;visibility:hidden;
+      transition:opacity .25s,visibility .25s;
+    }
+    .ep.menu-open .ep-overlay{opacity:1;visibility:visible}
+    .ep-main{max-height:80dvh;min-width:0}
+    .ep-menu-toggle{display:inline-flex}
+    .ep.collapsed{grid-template-columns:minmax(0,1fr)!important}
+  }
+
+  @media(min-width:801px){
+    .ep-menu-toggle{display:inline-flex}
+  }
   `;
   document.head.appendChild(style);
 
@@ -175,6 +224,7 @@
     const fullName = `${safe(me.first)} ${safe(me.last)}`;
     dv.innerHTML = `
       <div class="ep">
+        <div class="ep-overlay" data-action="close-menu"></div>
         <aside class="ep-side">
           <div class="ep-brand">Edu<b>AI</b></div>
           <div class="ep-profile"><div class="ep-avatar">${safe((me.first||'E').slice(0,1).toUpperCase())}</div><div><b>${fullName}</b><small>${roleName(me.role)}</small></div></div>
@@ -185,6 +235,7 @@
           <header class="ep-top">
             <div><small>${roleName(me.role)} kabineti</small><strong>${active[2]}</strong></div>
             <div class="ep-top-right">
+              <button class="ep-iconbtn ep-menu-toggle" data-action="menu" title="Menyuni ochish/yopish" aria-label="Menyuni ochish">☰</button>
               <button class="ep-iconbtn" data-action="theme" title="Rang rejimi">◐</button>
               <button class="ep-iconbtn" data-action="logout" title="Chiqish">↪</button>
             </div>
@@ -192,7 +243,24 @@
           <div class="ep-content">${body}</div>
         </main>
       </div>`;
-    dv.querySelectorAll('[data-page]').forEach(b => b.onclick = () => show(b.dataset.page));
+    dv.querySelectorAll('[data-page]').forEach(b => b.onclick = () => {
+      show(b.dataset.page);
+    });
+
+    const panel = dv.querySelector('.ep');
+    const menuButton = dv.querySelector('[data-action="menu"]');
+    const overlay = dv.querySelector('[data-action="close-menu"]');
+
+    menuButton.onclick = () => {
+      if (window.matchMedia('(max-width: 800px)').matches) {
+        panel.classList.toggle('menu-open');
+      } else {
+        panel.classList.toggle('collapsed');
+      }
+    };
+
+    overlay.onclick = () => panel.classList.remove('menu-open');
+
     dv.querySelector('[data-action="logout"]').onclick = async () => {
       await api('logout', {});
       me = null;
