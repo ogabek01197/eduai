@@ -116,6 +116,145 @@ section{padding:34px 0}h2{margin-bottom:22px}
 .dash-back{background:none;border:0;color:var(--blue);font:600 14px Onest;cursor:pointer;padding:8px 0}
 .admin-note{background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:12px;color:var(--mute);font-size:13px}
 @media(max-width:440px){.dash-grid{gap:8px}.dash-card{padding:11px}.dash-card strong{font-size:19px}.dash-action{align-items:flex-start;flex-direction:column}.dash-action button{width:100%}}
+
+/* EduAI — yangilangan autentifikatsiya dizayni */
+#dlg {
+  width: min(480px, calc(100% - 24px));
+  padding: 30px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 25px 80px rgba(10,20,60,.22);
+}
+
+#dlg::backdrop {
+  background: rgba(8,15,40,.68);
+  backdrop-filter: blur(5px);
+}
+
+#dlg .x {
+  top: 10px;
+  right: 12px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+#dv {
+  padding-top: 8px;
+}
+
+#dv .tabs {
+  padding: 5px;
+  border-radius: 13px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  margin: 8px 0 22px;
+}
+
+#dv .tabs button {
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-weight: 700;
+}
+
+#dv .tabs button.on {
+  background: var(--blue);
+  color: var(--on-blue);
+  box-shadow: 0 4px 12px rgba(36,67,201,.2);
+}
+
+#af {
+  gap: 15px;
+}
+
+#af label {
+  font-size: 14px;
+  font-weight: 700;
+  gap: 7px;
+}
+
+#af input:not([type=radio]) {
+  min-height: 50px;
+  border-radius: 12px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--line);
+  transition: border-color .2s, box-shadow .2s;
+}
+
+#af input:focus {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(36,67,201,.12);
+}
+
+#af input[name="t"],
+#af input[name="c"] {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .5px;
+}
+
+#af .rl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+#af .rl label {
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+#af .rl input {
+  accent-color: var(--blue);
+}
+
+#af .btn[type="submit"] {
+  width: 100%;
+  min-height: 52px;
+  border-radius: 13px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(36,67,201,.2);
+}
+
+#af .btn[type="submit"]:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+#dv .hint {
+  padding: 13px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 13px;
+  line-height: 1.8;
+}
+
+#dv .hint button {
+  margin: 4px 2px;
+  border-radius: 9px;
+  padding: 8px 11px;
+}
+
+#dv .er:not(:empty) {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(192,57,43,.08);
+}
+
+@media(max-width:480px) {
+  #dlg {
+    padding: 23px 17px;
+    border-radius: 20px;
+  }
+
+  #dv .tabs button {
+    font-size: 13px;
+    padding: 9px 5px;
+  }
+}
+
 </style>
 </head>
 <body>
@@ -320,6 +459,47 @@ document.getElementById('dx').onclick=()=>dlg.close();
 dlg.onclick=e=>{if(e.target===dlg)dlg.close()};
 document.getElementById('tg').onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=d?'light':'dark'};
 </script>
-<script src="/panels.js"></script>
+<script src="/panels.js">
+// O‘zbekiston telefon raqamini avtomatik formatlash
+function formatUzPhone(value='') {
+  let digits = String(value).replace(/\D/g, '');
+  if (digits.startsWith('998')) digits = digits.slice(3);
+  digits = digits.slice(0, 9);
+
+  if (!digits) return '';
+
+  let result = '+998';
+  if (digits.length > 0) result += ' ' + digits.slice(0, 2);
+  if (digits.length > 2) result += ' ' + digits.slice(2, 5);
+  if (digits.length > 5) result += ' ' + digits.slice(5, 7);
+  if (digits.length > 7) result += ' ' + digits.slice(7, 9);
+  return result;
+}
+
+// Login va ro‘yxatdan o‘tishdagi telefon maydonlari
+document.addEventListener('input', function(e) {
+  const el = e.target;
+
+  if (el.matches('#af input[name="t"], #af input[name="c"]')) {
+    el.value = formatUzPhone(el.value);
+  }
+
+  if (el.matches('#af input[name="k"]')) {
+    el.value = el.value.replace(/\D/g, '').slice(0, 6);
+  }
+});
+
+// Demo hisob telefonlarini ham formatlash
+document.addEventListener('click', function(e) {
+  const demo = e.target.closest('#dv [data-d]');
+  if (!demo) return;
+
+  setTimeout(() => {
+    const phone = document.querySelector('#af input[name="t"]');
+    if (phone) phone.value = formatUzPhone(phone.value);
+  }, 0);
+});
+
+</script>
 </body>
 </html>
