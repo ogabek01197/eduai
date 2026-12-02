@@ -459,24 +459,28 @@ document.getElementById('dx').onclick=()=>dlg.close();
 dlg.onclick=e=>{if(e.target===dlg)dlg.close()};
 document.getElementById('tg').onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=d?'light':'dark'};
 </script>
-<script src="/panels.js">
-// O‘zbekiston telefon raqamini avtomatik formatlash
-function formatUzPhone(value='') {
-  let digits = String(value).replace(/\D/g, '');
-  if (digits.startsWith('998')) digits = digits.slice(3);
-  digits = digits.slice(0, 9);
+<script src="/panels.js"></script>
 
-  if (!digits) return '';
+<script>
+// O‘zbekiston telefon raqamini formatlash
+function formatUzPhone(value = '') {
+  let digits = String(value).replace(/\D/g, '');
+
+  if (digits.startsWith('998')) {
+    digits = digits.slice(3);
+  }
+
+  digits = digits.slice(0, 9);
 
   let result = '+998';
   if (digits.length > 0) result += ' ' + digits.slice(0, 2);
   if (digits.length > 2) result += ' ' + digits.slice(2, 5);
   if (digits.length > 5) result += ' ' + digits.slice(5, 7);
   if (digits.length > 7) result += ' ' + digits.slice(7, 9);
+
   return result;
 }
 
-// Login va ro‘yxatdan o‘tishdagi telefon maydonlari
 document.addEventListener('input', function(e) {
   const el = e.target;
 
@@ -489,17 +493,14 @@ document.addEventListener('input', function(e) {
   }
 });
 
-// Demo hisob telefonlarini ham formatlash
 document.addEventListener('click', function(e) {
-  const demo = e.target.closest('#dv [data-d]');
-  if (!demo) return;
+  if (!e.target.closest('#dv [data-d]')) return;
 
   setTimeout(() => {
     const phone = document.querySelector('#af input[name="t"]');
     if (phone) phone.value = formatUzPhone(phone.value);
   }, 0);
 });
-
 </script>
 </body>
 </html>
