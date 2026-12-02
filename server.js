@@ -19,6 +19,14 @@ if (process.env.DATABASE_URL) {
       create table if not exists goals(child text primary key, target integer not null default 3, note text, updated bigint not null)`),
     user: async p => (await pool.query('select * from users where phone=$1', [p])).rows[0],
     add: u => pool.query('insert into users(phone,role,first,last,hash,code,child) values($1,$2,$3,$4,$5,$6,$7)', [u.phone, u.role, u.first, u.last, u.hash, u.code || null, u.child || null]),
+    admin: u => pool.query(
+      `insert into users(phone,role,first,last,hash,code,child)
+       values($1,'a',$2,$3,$4,null,null)
+       on conflict(phone) do update set
+       role='a', first=excluded.first, last=excluded.last,
+       hash=excluded.hash, code=null, child=null`,
+      [u.phone, u.first, u.last, u.hash]
+    ),
     prog: async p => { const o = {}; (await pool.query('select lesson,ts from progress where phone=$1', [p])).rows.forEach(r => o[r.lesson] = +r.ts); return o; },
     set: (p, l, done) => done
       ? pool.query('insert into progress values($1,$2,$3) on conflict do nothing', [p, l, Date.now()])
@@ -39,6 +47,7 @@ if (process.env.DATABASE_URL) {
     init: async () => {},
     user: async p => D.u[p],
     add: async u => { D.u[u.phone] = u; w(); },
+    admin: async u => { D.u[u.phone] = u; w(); },
     prog: async p => D.p[p] || {},
     set: async (p, l, done) => { D.p[p] = D.p[p] || {}; if (done) D.p[p][l] = D.p[p][l] || Date.now(); else delete D.p[p][l]; w(); },
     users: async () => Object.values(D.u).map(({phone,role,first,last,child})=>({phone,role,first,last,child})).sort((a,b)=>a.role.localeCompare(b.role)||a.first.localeCompare(b.first)),
@@ -177,14 +186,27 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- Demo hisoblar (SEED_DEMO=0 bilan o'chiriladi) ----------
 async function seed() {
-  if (process.env.ADMIN_PHONE && process.env.ADMIN_PASSWORD && !(await db.user(ph(process.env.ADMIN_PHONE)))) {
-    await db.add({ phone: ph(process.env.ADMIN_PHONE), role: 'a', first: 'EduAI', last: 'Super Admin', hash: await hash(process.env.ADMIN_PASSWORD) });
+  if (process.env.ADMIN_PHONE && process.env.ADMIN_PASSWORD) {
+    const phone = ph(process.env.ADMIN_PHONE);
+    if (!phone) throw new Error('ADMIN_PHONE noto‘g‘ri formatda.');
+
+    await db.admin({
+      phone,
+      first: 'EduAI',
+      last: 'Super Admin',
+      hash: await hash(process.env.ADMIN_PASSWORD)
+    });
+
+    console.log('Super Admin hisobi yangilandi:', phone);
   }
+
   if (process.env.SEED_DEMO === '0' || await db.user('901112233')) return;
+
   const h = await hash('demo123');
   await db.add({ phone: '901112233', role: 's', first: 'Aziza', last: 'Karimova', hash: h, code: '123456' });
   await db.add({ phone: '904445566', role: 'p', first: 'Karim', last: 'Karimov', hash: h, child: '901112233' });
-  await db.set('901112233', 'm1', true); await db.set('901112233', 'test', true);
+  await db.set('901112233', 'm1', true);
+  await db.set('901112233', 'test', true);
 }
 
 db.init().then(seed).then(() => {
