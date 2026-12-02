@@ -418,7 +418,7 @@ dv.querySelectorAll('[name=r]').forEach(r=>r.onchange=()=>{dv.querySelector('#cl
 const af=dv.querySelector('#af');
 af.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(af));af.querySelector('[type=submit]').disabled=true;
 const j=mode==='in'?await api('login',{phone:d.t,password:d.w}):await api('register',{role:d.r,first:d.f,last:d.l,phone:d.t,password:d.w,child:d.c,code:d.k});
-if(j.error)return auth(esc(j.error));dash()}}
+if(j.error)return auth(esc(j.error));window.dash()}}
 async function dash(){
  const j=await api('me'); if(j.error){me=null;lg.textContent='Kirish';return auth()}
  me=j.user; const u=j.user, child=j.child||u, progress=j.progress||{};
