@@ -62,9 +62,10 @@
 
   const style = document.createElement('style');
   style.textContent = `
-  #dlg{position:fixed;inset:0;margin:auto;width:min(1280px,96vw);max-width:96vw;height:96vh;height:96svh;max-height:96svh;padding:0;border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden}
-  #dlg::backdrop{background:rgba(8,13,35,.72);backdrop-filter:blur(5px)}
-  #dv{padding:0!important;height:100%}
+  /* Katta o'lcham FAQAT dashboard (.ep) ko'rsatilganda. Login formasi kichik qoladi. */
+  #dlg:has(.ep){position:fixed;inset:0;margin:auto;width:min(1280px,96vw);max-width:96vw;height:96vh;height:96svh;max-height:96svh;padding:0;border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden}
+  #dlg:has(.ep)::backdrop{background:rgba(8,13,35,.72);backdrop-filter:blur(5px)}
+  #dlg:has(.ep) #dv{padding:0!important;height:100%}
   .ep{display:grid;grid-template-columns:245px minmax(0,1fr);height:100%;min-height:0;background:var(--bg)}
   .ep-side{background:#111a38;color:#eef2ff;padding:22px 14px;display:flex;flex-direction:column;gap:18px}
   .ep-brand{font:800 25px 'Bricolage Grotesque';padding:0 12px 16px;border-bottom:1px solid #ffffff20}
