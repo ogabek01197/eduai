@@ -62,10 +62,10 @@
 
   const style = document.createElement('style');
   style.textContent = `
-  #dlg{width:min(1120px,calc(100% - 20px));max-width:1120px;padding:0;border:1px solid var(--line);border-radius:22px;background:var(--card);overflow:hidden}
+  #dlg{position:fixed;inset:0;margin:auto;width:min(1120px,calc(100vw - 24px));max-width:1120px;height:min(880px,calc(100dvh - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:22px;background:var(--card);overflow:hidden}
   #dlg::backdrop{background:rgba(8,13,35,.72);backdrop-filter:blur(5px)}
-  #dv{padding:0!important}
-  .ep{display:grid;grid-template-columns:245px minmax(0,1fr);min-height:min(790px,88dvh);background:var(--bg)}
+  #dv{padding:0!important;height:100%}
+  .ep{display:grid;grid-template-columns:245px minmax(0,1fr);height:100%;min-height:0;background:var(--bg)}
   .ep-side{background:#111a38;color:#eef2ff;padding:22px 14px;display:flex;flex-direction:column;gap:18px}
   .ep-brand{font:800 25px 'Bricolage Grotesque';padding:0 12px 16px;border-bottom:1px solid #ffffff20}
   .ep-brand b{color:#8ea1ff}
@@ -78,7 +78,7 @@
   .ep-nav button.active{background:#536ff1;color:white;box-shadow:0 5px 18px #536ff155}
   .ep-nav button span:first-child{width:22px;text-align:center;font-size:17px}
   .ep-side-foot{margin-top:auto;color:#9eabd0;font-size:11px;padding:10px}
-  .ep-main{min-width:0;display:flex;flex-direction:column;max-height:min(88dvh,850px);overflow:auto}
+  .ep-main{min-width:0;display:flex;flex-direction:column;height:100%;min-height:0;overflow:auto}
   .ep-top{position:sticky;top:0;z-index:3;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:17px 25px;background:var(--card);border-bottom:1px solid var(--line)}
   .ep-top small{color:var(--mute);display:block;font-size:12px}
   .ep-top strong{font:700 19px 'Bricolage Grotesque'}
@@ -155,13 +155,13 @@
   .ep-convo:hover{border-color:var(--blue)}
   @keyframes epIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
   @media(max-width:800px){
-    .ep{grid-template-columns:1fr;min-height:80dvh}
+    .ep{grid-template-columns:1fr;height:100%}
     .ep-side{padding:10px 12px;gap:8px}
     .ep-brand,.ep-profile,.ep-side-foot{display:none}
     .ep-nav{display:flex;overflow-x:auto;gap:5px;padding-bottom:3px}
     .ep-nav button{width:auto;flex:none;padding:10px 12px;font-size:12px}
     .ep-nav button:hover{transform:none}
-    .ep-main{max-height:80dvh}
+    .ep-main{height:100%}
     .ep-top{padding:12px 15px}
     .ep-content{padding:15px}
     .ep-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -195,7 +195,7 @@
   .ep.collapsed .ep-nav button span:first-child{font-size:20px}
 
   @media(max-width:800px){
-    .ep{grid-template-columns:minmax(0,1fr)!important;min-height:80dvh}
+    .ep{grid-template-columns:minmax(0,1fr)!important;height:100%}
     .ep-side{
       position:fixed;z-index:1002;top:0;left:0;bottom:0;
       width:min(290px,85vw);height:100dvh;overflow-y:auto;
@@ -217,7 +217,7 @@
       transition:opacity .25s,visibility .25s;
     }
     .ep.menu-open .ep-overlay{opacity:1;visibility:visible}
-    .ep-main{max-height:80dvh;min-width:0}
+    .ep-main{height:100%;min-width:0}
     .ep-menu-toggle{display:inline-flex}
     .ep.collapsed{grid-template-columns:minmax(0,1fr)!important}
   }
