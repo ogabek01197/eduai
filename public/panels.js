@@ -5,20 +5,22 @@
   })[c]);
   const phone = p => '+998 ' + String(p || '').replace(/\D/g,'').slice(-9).replace(/^(\d{2})(\d{3})(\d{2})(\d{2})$/, '$1 $2 $3 $4');
   const date = v => v ? new Date(Number(v)).toLocaleString('uz-UZ') : '—';
-  const lessons = LES.filter(x => x[0] !== 'test');
+  // Barcha o'quv kontenti content.js'dan keladi.
+  const C = window.EduContent || { SUBJECTS: [], TESTS: {}, LESSON_MAP: {}, LESSON_LIST: [] };
+  const SUBJECTS = C.SUBJECTS, TESTS = C.TESTS, LESSON_MAP = C.LESSON_MAP;
+  // lessons: [id, title, "Fan · sinf"] — eski kod shu formatni kutadi.
+  const lessons = C.LESSON_LIST;
   let current = 'home';
   let cache = {};
   let child = null;
   let progress = {};
   let goal = {target:3,note:''};
+  let badges = {messages:0, notifications:0};
+  let badgeTimer = null;
   let quizIndex = 0;
   let quizScore = 0;
-  let quizQuestions = [
-    {subject:'Matematika',q:'4x + 8 = 24 tenglamada x nechaga teng?',o:['2','4','6','8'],a:1},
-    {subject:'Fizika',q:'Tezlikni topish formulasi qaysi?',o:['v = s / t','s = v / t','t = s × v','v = s × t'],a:0},
-    {subject:'Ona tili',q:'O‘zbek tilida nechta unli harf bor?',o:['4','5','6','7'],a:2},
-    {subject:'Geometriya',q:'Tomoni 5 sm kvadrat perimetri qancha?',o:['10 sm','15 sm','20 sm','25 sm'],a:2}
-  ];
+  let quizSubject = null;        // joriy test faniga havola
+  let quizQuestions = [];        // joriy test savollari
 
   const roleName = role => role === 'a' ? 'Super Admin' : role === 'p' ? 'Ota-ona' : 'O‘quvchi';
   const configs = {
@@ -28,6 +30,8 @@
       ['students','🎓','O‘quvchilar'],
       ['parents','♧','Ota-onalar'],
       ['subjects','▤','Fanlar va darslar'],
+      ['homework','✎','Uy vazifalari'],
+      ['messages','✉','Xabarlar'],
       ['tests','✓','Testlar'],
       ['analytics','▥','Analitika va hisobot'],
       ['settings','⚙','Sozlamalar']
@@ -39,6 +43,8 @@
       ['tests','✓','Bilim testlari'],
       ['homework','✎','Uy vazifalari'],
       ['tutor','✦','AI repetitor'],
+      ['messages','✉','Xabarlar'],
+      ['notifications','🔔','Bildirishnomalar'],
       ['results','▥','Natijalarim'],
       ['achievements','🏆','Yutuqlarim']
     ],
@@ -133,6 +139,20 @@
   .ep-quiz-opt:hover{border-color:var(--blue)}
   .ep-quiz-opt:disabled{opacity:.8;cursor:default}
   .ep-mobile{display:none}
+  .ep-navbadge{margin-left:auto;background:#e4484d;color:#fff;font:700 10px Onest;min-width:18px;height:18px;border-radius:9px;display:inline-grid;place-items:center;padding:0 5px}
+  .ep.collapsed .ep-navbadge{position:absolute;margin:0;transform:translate(14px,-12px)}
+  .ep.collapsed .ep-nav button{position:relative}
+  .ep-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e4484d;margin-left:6px;vertical-align:middle}
+  .ep-chat{display:flex;flex-direction:column;height:min(64dvh,560px)}
+  .ep-chat-log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:9px;padding:6px 2px}
+  .ep-bubble{max-width:78%;padding:10px 13px;border-radius:14px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+  .ep-bubble.me{align-self:flex-end;background:var(--blue);color:var(--on-blue);border-bottom-right-radius:4px}
+  .ep-bubble.them{align-self:flex-start;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-bottom-left-radius:4px}
+  .ep-bubble small{display:block;opacity:.7;font-size:10px;margin-top:4px}
+  .ep-chat-form{display:flex;gap:8px;margin-top:10px}
+  .ep-chat-form input{flex:1;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:11px;border-radius:10px;font:14px Onest}
+  .ep-convo{cursor:pointer}
+  .ep-convo:hover{border-color:var(--blue)}
   @keyframes epIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
   @media(max-width:800px){
     .ep{grid-template-columns:1fr;min-height:80dvh}
@@ -217,6 +237,39 @@
     return true;
   }
 
+  // O‘qilmagan xabar va bildirishnomalar sonini yuklab, menyu belgilarini yangilaydi.
+  async function refreshBadges() {
+    if (!me) return;
+    try {
+      if (me.role === 's' || me.role === 'a') {
+        const m = await api('messages/unread');
+        badges.messages = m && !m.error ? (m.unread || 0) : 0;
+      } else badges.messages = 0;
+      if (me.role === 's') {
+        const n = await api('notifications');
+        badges.notifications = n && !n.error ? (n.unread || 0) : 0;
+      } else badges.notifications = 0;
+    } catch { /* jim */ }
+    // Menyudagi belgilarni qayta chizmasdan yangilaymiz.
+    const nav = dv.querySelector('.ep-nav');
+    if (!nav) return;
+    nav.querySelectorAll('button[data-page]').forEach(b => {
+      const key = b.dataset.page;
+      const count = key === 'messages' ? badges.messages : key === 'notifications' ? badges.notifications : 0;
+      let badge = b.querySelector('.ep-navbadge');
+      if (count > 0) {
+        if (!badge) { badge = document.createElement('span'); badge.className = 'ep-navbadge'; b.appendChild(badge); }
+        badge.textContent = count > 99 ? '99+' : count;
+      } else if (badge) badge.remove();
+    });
+  }
+
+  function startBadgePolling() {
+    if (badgeTimer) clearInterval(badgeTimer);
+    refreshBadges();
+    badgeTimer = setInterval(() => { if (dlg.open && me) refreshBadges(); else { clearInterval(badgeTimer); badgeTimer = null; } }, 15000);
+  }
+
   function shell(page, body) {
     current = page;
     const cfg = configs[me.role] || configs.s;
@@ -228,7 +281,7 @@
         <aside class="ep-side">
           <div class="ep-brand">Edu<b>AI</b></div>
           <div class="ep-profile"><div class="ep-avatar">${safe((me.first||'E').slice(0,1).toUpperCase())}</div><div><b>${fullName}</b><small>${roleName(me.role)}</small></div></div>
-          <nav class="ep-nav">${cfg.map(x=>`<button class="${x[0]===page?'active':''}" data-page="${x[0]}"><span>${x[1]}</span><span>${x[2]}</span></button>`).join('')}</nav>
+          <nav class="ep-nav">${cfg.map(x=>{const bc=x[0]==='messages'?badges.messages:x[0]==='notifications'?badges.notifications:0;return `<button class="${x[0]===page?'active':''}" data-page="${x[0]}"><span>${x[1]}</span><span>${x[2]}</span>${bc?`<span class="ep-navbadge">${bc>99?'99+':bc}</span>`:''}</button>`}).join('')}</nav>
           <div class="ep-side-foot">EduAI · Ta’lim kelajagi<br>Versiya 2.0</div>
         </aside>
         <main class="ep-main">
@@ -286,16 +339,30 @@
   }
   function empty(text) { return `<div class="ep-empty">${text}</div>`; }
   function percent() {
-    return Math.round(lessons.filter(x => progress[x[0]]).length / lessons.length * 100);
+    return lessons.length ? Math.round(lessons.filter(x => progress[x[0]]).length / lessons.length * 100) : 0;
+  }
+  // Bajarilgan fan testlari soni (test_<fan> kalitlari).
+  function testsDone() {
+    return Object.keys(progress).filter(k => k.indexOf('test_') === 0).length;
+  }
+  // Dars/test ID'ni o'qiladigan nomга aylantiradi.
+  function lessonTitle(id) {
+    if (LESSON_MAP[id]) return LESSON_MAP[id].title;
+    if (String(id).indexOf('test_') === 0) {
+      const s = SUBJECTS.find(x => x.id === id.slice(5));
+      return (s ? s.name : id.slice(5)) + ' testi';
+    }
+    return id;
   }
   function progressRows() {
     return lessons.map(x => row(safe(x[1]),safe(x[2]),'',`<span class="ep-badge ${progress[x[0]]?'':'gray'}">${progress[x[0]]?'Bajarilgan':'Kutilmoqda'}</span>`)).join('');
   }
   async function show(page='home') {
     if (!me && !(await loadBase())) return auth();
-    if (me.role === 'a') return adminPage(page);
-    if (me.role === 'p') return parentPage(page);
-    return studentPage(page);
+    if (me.role === 'a') await adminPage(page);
+    else if (me.role === 'p') await parentPage(page);
+    else await studentPage(page);
+    refreshBadges();
   }
 
   async function adminPage(page) {
@@ -318,7 +385,7 @@
           ${stat('✓',stats.lessons||0,'Bajarilgan darslar')}
         </div>
         <div class="ep-grid2">
-          <section class="ep-panel"><h3>So‘nggi faollik</h3><div class="ep-list">${recent.length?recent.map(a=>row(safe(a.first)+' '+safe(a.last),safe(a.lesson)+' · '+date(a.ts),'','<span class="ep-badge">Faol</span>')).join(''):empty('Hozircha faollik qayd etilmagan.')}</div></section>
+          <section class="ep-panel"><h3>So‘nggi faollik</h3><div class="ep-list">${recent.length?recent.map(a=>row(safe(a.first)+' '+safe(a.last),safe(lessonTitle(a.lesson))+' · '+date(a.ts),'','<span class="ep-badge">Faol</span>')).join(''):empty('Hozircha faollik qayd etilmagan.')}</div></section>
           <section class="ep-panel"><h3>Platforma holati</h3>${row('Foydalanuvchilar',String(stats.users||0)+' ta hisob','','<span class="ep-badge">Hisoblangan</span>')}${row('Darslar',String(stats.lessons||0)+' ta yakunlangan','','<span class="ep-badge blue">Statistika</span>')}${row('Server','Health check','<button class="ep-btn secondary" data-action="health">Tekshirish</button>')}</section>
         </div>
         <section class="ep-panel" style="margin-top:14px"><h3>Tezkor boshqaruv</h3><div class="ep-list">${row('Foydalanuvchilar','Ro‘yxat, qidiruv va rollar','<button class="ep-btn" data-go="users">Ochish</button>')}${row('Analitika','Faollik va umumiy hisobot','<button class="ep-btn" data-go="analytics">Ochish</button>')}${row('Fanlar va darslar','Mavjud o‘quv materiallari','<button class="ep-btn" data-go="subjects">Ochish</button>')}</div></section>`);
@@ -335,15 +402,49 @@
       draw('');
       $('#epUserSearch').oninput = e=>draw(e.target.value);
       dv.querySelector('[data-action="csv"]').onclick = exportUsers;
+    } else if (page === 'homework') {
+      const hwR = await api('admin/homework');
+      const hw = hwR.homework || [];
+      const lessonName = id => (lessons.find(x=>x[0]===id)||[,id])[1];
+      const pending = hw.filter(h=>!h.grade), graded = hw.filter(h=>h.grade);
+      shell(page, `${title('Uy vazifalari','O‘quvchilar topshirgan javoblarni baholang')}
+        <div class="ep-stats">${stat('✎',hw.length,'Jami topshiriq')}${stat('⌛',pending.length,'Tekshirilmagan')}${stat('🏅',graded.length,'Baholangan')}</div>
+        <section class="ep-panel"><h3>Topshiriqlar</h3><div class="ep-list" id="epHwList">${hw.length?hw.map(h=>`
+          <div class="ep-row" style="flex-direction:column;align-items:stretch;gap:8px">
+            <div style="display:flex;justify-content:space-between;gap:10px"><div><b>${safe(h.first)} ${safe(h.last)}</b><small>${safe(lessonTitle(h.lesson))} · ${date(h.submitted_at)}</small></div>${h.grade?`<span class="ep-badge">${h.grade}/5</span>`:`<span class="ep-badge gray">Yangi</span>`}</div>
+            <div class="ep-notice" style="margin:0">${safe(h.answer)}</div>
+            <form class="ep-form" data-grade="${h.id}" style="max-width:none;gap:8px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select name="grade" style="width:auto"><option value="">Baho</option>${[5,4,3,2,1].map(g=>`<option value="${g}" ${h.grade===g?'selected':''}>${g}</option>`).join('')}</select><input name="feedback" style="flex:1;min-width:160px" maxlength="500" placeholder="Izoh (ixtiyoriy)" value="${safe(h.feedback||'')}"><button class="ep-btn" type="submit">Baholash</button><span class="ep-grademsg" style="font-size:12px;color:var(--mute)"></span></div></form>
+          </div>`).join(''):empty('Hozircha topshiriqlar yo‘q.')}</div></section>`);
+      dv.querySelectorAll('[data-grade]').forEach(f => f.onsubmit = async e => {
+        e.preventDefault();
+        const id = Number(f.dataset.grade), fd = new FormData(f);
+        const grade = Number(fd.get('grade')), feedback = String(fd.get('feedback')||'');
+        const msg = f.querySelector('.ep-grademsg');
+        if (!grade) { msg.textContent='Baho tanlang.'; msg.style.color='#c74747'; return; }
+        const r = await api('admin/homework/grade', { id, grade, feedback });
+        if (r.error) { msg.textContent=r.error; msg.style.color='#c74747'; return; }
+        msg.textContent='Baholandi ✓ O‘quvchiga bildirishnoma yuborildi.'; msg.style.color='var(--teal)';
+      });
+    } else if (page === 'messages') {
+      return adminMessagesPage();
     } else if (page === 'subjects') {
-      shell(page, `${title('Fanlar va darslar','Platformada mavjud bo‘lgan ta’lim materiallari')}
+      shell(page, `${title('Fanlar va darslar','Platformada mavjud darslar va o‘quvchilarga e’lon yuborish')}
         <div class="ep-subjects">${lessons.map((x,i)=>`<article class="ep-subject"><span class="bigico">${['➗','🚀','🔤','📐'][i%4]}</span><h3>${safe(x[2])}</h3><p>${safe(x[1])}</p><p style="margin-top:10px"><span class="ep-badge">Faol dars</span></p></article>`).join('')}</div>
-        <div class="ep-notice">Hozirgi versiyada mavjud darslar katalogi ko‘rsatiladi. Yangi fan yoki dars qo‘shish uchun alohida kontent boshqaruvi API kerak bo‘ladi.</div>`);
+        <section class="ep-panel" style="margin-top:14px"><h3>Barcha o‘quvchilarga e’lon</h3><form class="ep-form" id="epBroadcast" style="max-width:none"><textarea name="text" maxlength="500" placeholder="Masalan: Ertaga yangi matematika darsi qo‘shiladi." required></textarea><div><button class="ep-btn" type="submit">E’lon yuborish</button> <span id="epBcMsg" style="font-size:12px;color:var(--mute)"></span></div></form></section>`);
+      $('#epBroadcast').onsubmit = async e => {
+        e.preventDefault();
+        const text = String(new FormData(e.target).get('text')||'').trim();
+        const msg = $('#epBcMsg');
+        const r = await api('admin/notify', { text });
+        if (r.error) { msg.textContent=r.error; msg.style.color='#c74747'; return; }
+        e.target.reset(); msg.textContent=`${r.count} ta o‘quvchiga yuborildi ✓`; msg.style.color='var(--teal)';
+      };
     } else if (page === 'tests') {
-      shell(page, `${title('Testlar boshqaruvi','Diagnostika testlari va o‘quvchilar bajargan testlar')}
+      shell(page, `${title('Testlar boshqaruvi','Diagnostika testlari va natijalar')}
         ${row('Kirish diagnostikasi','4 ta savol · matematika, fizika, ona tili, geometriya','','<span class="ep-badge">Mavjud</span>')}
-        ${row('Test natijalari','O‘quvchi testni bajarganda test darsi progressga yoziladi','','<span class="ep-badge blue">Progress API</span>')}
-        <div class="ep-notice">Savollar hozircha frontenddagi namunaviy test to‘plamidan olinadi. Alohida test yaratish va natijalarni bazada saqlash uchun keyingi backend kengaytmasi zarur.</div>`);
+        ${row('Bilim testi (o‘quvchi paneli)','Natija test darsi sifatida progressga yoziladi','','<span class="ep-badge blue">Progress API</span>')}
+        <section class="ep-panel" style="margin-top:14px"><h3>Fan testlari</h3><div class="ep-list">${SUBJECTS.filter(s=>(TESTS[s.id]||[]).length).map(s=>row(s.icon+' '+safe(s.name),(TESTS[s.id]||[]).length+' ta savol','','<span class="ep-badge">Faol</span>')).join('')}</div></section>
+        <section class="ep-panel" style="margin-top:14px"><h3>Testni bajargan o‘quvchilar</h3><div class="ep-list">${(() => {const testers=activity.filter(a=>String(a.lesson).indexOf('test')===0);return testers.length?testers.map(a=>row(safe(a.first)+' '+safe(a.last),safe(lessonTitle(a.lesson))+' · '+date(a.ts),'','<span class="ep-badge">Bajargan</span>')).join(''):empty('Hozircha test bajarilmagan.');})()}</div></section>`);
     } else if (page === 'analytics') {
       const max = Math.max(1,...activity.map(x=>Number(x.ts)||0));
       const days = Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(6-i));return d});
@@ -352,7 +453,7 @@
       shell(page, `${title('Analitika va hisobot','Oxirgi 7 kunlik faollik va platforma statistikasi','<button class="ep-btn" data-action="csv">Hisobot CSV</button>')}
         <div class="ep-stats">${stat('♙',stats.users||0,'Foydalanuvchilar')}${stat('🎓',stats.students||0,'O‘quvchilar')}${stat('♧',stats.parents||0,'Ota-onalar')}${stat('✓',stats.lessons||0,'Bajarilgan darslar')}</div>
         <section class="ep-panel"><h3>Oxirgi 7 kunlik dars faolligi</h3><div class="ep-bars">${days.map((d,i)=>`<div class="ep-bar"><b style="font-size:11px">${counts[i]}</b><i style="height:${Math.max(3,counts[i]/top*115)}px"></i><small>${d.toLocaleDateString('uz-UZ',{weekday:'short'})}</small></div>`).join('')}</div></section>
-        <section class="ep-panel" style="margin-top:14px"><h3>So‘nggi harakatlar</h3><div class="ep-list">${activity.slice(0,10).map(a=>row(safe(a.first)+' '+safe(a.last),safe(a.lesson)+' · '+date(a.ts))).join('')||empty('Faollik ma’lumoti yo‘q.')}</div></section>`);
+        <section class="ep-panel" style="margin-top:14px"><h3>So‘nggi harakatlar</h3><div class="ep-list">${activity.slice(0,10).map(a=>row(safe(a.first)+' '+safe(a.last),safe(lessonTitle(a.lesson))+' · '+date(a.ts))).join('')||empty('Faollik ma’lumoti yo‘q.')}</div></section>`);
       dv.querySelector('[data-action="csv"]').onclick=exportUsers;
     } else if (page === 'settings') {
       shell(page, `${title('Sozlamalar','Admin kabineti va interfeys sozlamalari')}
@@ -390,10 +491,10 @@
       shell(page, `<div class="ep-welcome"><div><h2>Assalomu alaykum, ${safe(me.first)}!</h2><p>Farzandingizning ta’lim jarayoni shu yerda.</p></div><span class="ep-date">${new Date().toLocaleDateString('uz-UZ')}</span></div>
         <section class="ep-panel"><h3>Farzandingiz profili</h3><b>${childName}</b><p>${phone(child.phone)}</p></section>
         <div class="ep-stats">${stat('📈',pct+'%','Umumiy o‘zlashtirish')}${stat('📚',done+'/'+lessons.length,'Bajarilgan darslar')}${stat('🎯',goal.target||3,'Haftalik maqsad')}${stat('◷',acts.length,'Faollik yozuvlari')}</div>
-        <div class="ep-grid2"><section class="ep-panel"><h3>O‘qish progressi</h3><div class="ep-progress"><i style="width:${pct}%"></i></div><p>${done} ta dars bajarilgan, ${lessons.length-done} ta dars kutilmoqda.</p></section><section class="ep-panel"><h3>Oxirgi faollik</h3>${acts.slice(0,4).map(a=>row(safe(a.lesson),date(a.ts),'','<span class="ep-badge">Bajarildi</span>')).join('')||empty('Hozircha faollik yo‘q.')}</section></div>`);
+        <div class="ep-grid2"><section class="ep-panel"><h3>O‘qish progressi</h3><div class="ep-progress"><i style="width:${pct}%"></i></div><p>${done} ta dars bajarilgan, ${lessons.length-done} ta dars kutilmoqda.</p></section><section class="ep-panel"><h3>Oxirgi faollik</h3>${acts.slice(0,4).map(a=>row(safe(lessonTitle(a.lesson)),date(a.ts),'','<span class="ep-badge">Bajarildi</span>')).join('')||empty('Hozircha faollik yo‘q.')}</section></div>`);
     } else if (page === 'results' || page === 'tests') {
       shell(page, `${title(page==='results'?'Farzand natijalari':'Test natijalari','Farzandingizning o‘qish natijalari')}
-        <div class="ep-stats">${stat('📈',pct+'%','Darslar progressi')}${stat('✓',done,'Bajarilgan mavzular')}${stat('⌛',lessons.length-done,'Kutilayotgan mavzular')}${stat('📝',progress.test?'Bajarilgan':'—','Kirish testi')}</div>
+        <div class="ep-stats">${stat('📈',pct+'%','Darslar progressi')}${stat('✓',done,'Bajarilgan mavzular')}${stat('⌛',lessons.length-done,'Kutilayotgan mavzular')}${stat('📝',testsDone(),'Bajarilgan testlar')}</div>
         <section class="ep-panel"><h3>Mavzular bo‘yicha natija</h3><div class="ep-list">${lessons.map(x=>row(safe(x[1]),safe(x[2]),'',`<span class="ep-badge ${progress[x[0]]?'':'gray'}">${progress[x[0]]?'Bajarildi':'Kutilmoqda'}</span>`)).join('')}</div></section>
         <div class="ep-notice">Natijalar platformada qayd etilgan dars bajarilish holatiga asoslangan. Maktab baholari bilan bir xil emas.</div>`);
     } else if (page === 'lessons') {
@@ -402,12 +503,12 @@
     } else if (page === 'attendance') {
       shell(page, `${title('Faollik va davomad','Platformadagi dars faolligi tarixi')}
         <div class="ep-notice">Bu bo‘lim hozircha EduAI platformasidagi faollikni ko‘rsatadi. Maktabga kelish davomati alohida maktab jurnali bilan integratsiya qilinmagan.</div>
-        <div class="ep-list">${acts.map(a=>row(safe(a.lesson),date(a.ts),'','<span class="ep-badge">Faol</span>')).join('')||empty('Faollik tarixi hozircha bo‘sh.')}</div>`);
+        <div class="ep-list">${acts.map(a=>row(safe(lessonTitle(a.lesson)),date(a.ts),'','<span class="ep-badge">Faol</span>')).join('')||empty('Faollik tarixi hozircha bo‘sh.')}</div>`);
     } else if (page === 'weekly') {
       const week = acts.filter(a=>Date.now()-Number(a.ts)<7*864e5);
       shell(page, `${title('Haftalik hisobot','Oxirgi 7 kun ichidagi platforma faolligi')}
         <div class="ep-stats">${stat('✓',week.length,'Haftadagi faollik')}${stat('🎯',goal.target||3,'Haftalik maqsad')}</div>
-        <section class="ep-panel"><h3>Hafta davomida bajarilgan ishlar</h3>${week.map(a=>row(safe(a.lesson),date(a.ts),'','<span class="ep-badge">Bajarildi</span>')).join('')||empty('Oxirgi 7 kunda qayd etilgan faollik yo‘q.')}</section>`);
+        <section class="ep-panel"><h3>Hafta davomida bajarilgan ishlar</h3>${week.map(a=>row(safe(lessonTitle(a.lesson)),date(a.ts),'','<span class="ep-badge">Bajarildi</span>')).join('')||empty('Oxirgi 7 kunda qayd etilgan faollik yo‘q.')}</section>`);
     } else if (page === 'goals') {
       shell(page, `${title('Haftalik maqsadlar','Farzandingiz uchun haftalik o‘quv maqsadini belgilang')}
         <section class="ep-panel"><form class="ep-form" id="epGoal">
@@ -418,7 +519,7 @@
       $('#epGoal').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);const r=await api('parent/goal',{target:Number(f.get('target')),note:f.get('note')});$('#epGoalMsg').textContent=r.error||'Maqsad muvaffaqiyatli saqlandi.';};
     } else if (page === 'notifications') {
       shell(page, `${title('Bildirishnomalar','Farzandingizning so‘nggi o‘quv faoliyati')}
-        ${acts.slice(0,15).map(a=>`<div class="ep-notice"><b>📚 Dars yakunlandi</b><div>${safe(a.first)} ${safe(a.last)} — ${safe(a.lesson)}</div><small>${date(a.ts)}</small></div>`).join('')||empty('Yangi bildirishnomalar yo‘q.')}`);
+        ${acts.slice(0,15).map(a=>`<div class="ep-notice"><b>📚 Dars yakunlandi</b><div>${safe(a.first)} ${safe(a.last)} — ${safe(lessonTitle(a.lesson))}</div><small>${date(a.ts)}</small></div>`).join('')||empty('Yangi bildirishnomalar yo‘q.')}`);
     } else {
       parentPage('home');
     }
@@ -429,7 +530,7 @@
     const pct = percent();
     if (page === 'home') {
       shell(page, `<div class="ep-welcome"><div><h2>Salom, ${safe(me.first)}! 👋</h2><p>Bugun yangi bilimlarni o‘rganish uchun ajoyib kun.</p></div><span class="ep-date">${new Date().toLocaleDateString('uz-UZ')}</span></div>
-        <div class="ep-stats">${stat('📚',done+'/'+lessons.length,'Bajarilgan darslar')}${stat('🚀',pct+'%','O‘quv progressi')}${stat('🏆',done>=4?'1':'0','Yutuqlar')}${stat('📝',progress.test?'1':'0','Bajarilgan testlar')}</div>
+        <div class="ep-stats">${stat('📚',done+'/'+lessons.length,'Bajarilgan darslar')}${stat('🚀',pct+'%','O‘quv progressi')}${stat('🏆',done>=4?'1':'0','Yutuqlar')}${stat('📝',testsDone(),'Bajarilgan testlar')}</div>
         <div class="ep-grid2"><section class="ep-panel"><h3>Mening progressim</h3><div class="ep-progress"><i style="width:${pct}%"></i></div><p>${pct}% o‘quv yo‘li bajarildi.</p><button class="ep-btn" data-go="lessons">Darslarni ko‘rish</button></section><section class="ep-panel"><h3>Bugungi tavsiya</h3><p>${lessons.find(x=>!progress[x[0]])?.[1]||'Barcha darslar bajarildi! Yangi mavzularni kuting.'}</p><button class="ep-btn teal" data-go="tutor">AI repetitorga savol berish</button></section></div>
         <section class="ep-panel" style="margin-top:14px"><h3>Davom ettirish</h3><div class="ep-list">${lessons.map(x=>row(safe(x[1]),safe(x[2]),`<button class="ep-btn" data-lesson="${x[0]}">${progress[x[0]]?'Takrorlash':'Boshlash'}</button>`,progress[x[0]]?'<span class="ep-badge">Bajarildi</span>':'')).join('')}</div></section>
         <section class="ep-panel" style="margin-top:14px"><h3>Ota-onaga ulash kodi</h3><p>Bu kodni ota-onangizga bering. Uni begonalarga yubormang.</p><strong style="font-size:25px;letter-spacing:5px">${safe(me.code||'—')}</strong></section>`);
@@ -437,17 +538,54 @@
       shell(page, `${title('Mening darslarim','O‘quv mavzusini tanlang va o‘rganishni boshlang')}
         <div class="ep-list">${lessons.map(x=>row(safe(x[1]),safe(x[2]),`<button class="ep-btn" data-lesson="${x[0]}">${progress[x[0]]?'Takrorlash':'Boshlash'}</button>`,progress[x[0]]?'<span class="ep-badge">Bajarildi</span>':'')).join('')}</div>`);
     } else if (page === 'subjects') {
-      shell(page, `${title('Fanlar','EduAI kutubxonasidagi mavjud fanlar')}
-        <div class="ep-subjects">${lessons.map((x,i)=>`<article class="ep-subject"><span class="bigico">${['➗','🚀','🔤','📐'][i%4]}</span><h3>${safe(x[2])}</h3><p>${safe(x[1])}</p><button class="ep-btn" style="margin-top:12px" data-lesson="${x[0]}">Darsni ochish</button></article>`).join('')}</div>`);
+      // Fanlar ro'yxati — har fanda nechta dars borligini ko'rsatadi.
+      shell(page, `${title('Fanlar','Fanni tanlang va darslaringizni oching')}
+        <div class="ep-subjects">${SUBJECTS.map(s=>{
+          const total=s.lessons.length, doneN=s.lessons.filter(l=>progress[l.id]).length;
+          return `<article class="ep-subject"><span class="bigico">${s.icon}</span><h3>${safe(s.name)}</h3><p>${total} ta dars · ${doneN} bajarilgan</p>
+            <div class="ep-progress" style="margin:10px 0"><i style="width:${Math.round(doneN/total*100)}%"></i></div>
+            <button class="ep-btn" data-subject="${s.id}">Darslarni ochish</button></article>`;
+        }).join('')}</div>`);
+      dv.querySelectorAll('[data-subject]').forEach(b=>b.onclick=()=>openSubject(b.dataset.subject));
+      return;
+    } else if (page === 'subject') {
+      return; // openSubject() to'g'ridan-to'g'ri chizadi
     } else if (page === 'tests') {
-      quizIndex=0;quizScore=0;
-      shell(page, `${title('Bilim testi','4 ta savolga javob berib bilimlaringizni sinab ko‘ring')}
-        <div class="ep-panel" id="epQuiz"><div class="ep-quiz-meta">1 / ${quizQuestions.length} · ${quizQuestions[0].subject}</div><h3 style="margin-top:15px">${quizQuestions[0].q}</h3><div>${quizQuestions[0].o.map((o,i)=>`<button class="ep-quiz-opt" data-answer="${i}">${safe(o)}</button>`).join('')}</div></div>`);
-      quizRender();
+      // Fan bo'yicha testlar — har fan uchun alohida test.
+      shell(page, `${title('Bilim testlari','Fan tanlab, bilimingizni sinab ko‘ring')}
+        <div class="ep-subjects">${SUBJECTS.filter(s=>(TESTS[s.id]||[]).length).map(s=>{
+          const key='test_'+s.id, doneTest=progress[key];
+          return `<article class="ep-subject"><span class="bigico">${s.icon}</span><h3>${safe(s.name)}</h3><p>${(TESTS[s.id]||[]).length} ta savol</p>
+            <p style="margin:8px 0"><span class="ep-badge ${doneTest?'':'gray'}">${doneTest?'Bajarilgan ✓':'Bajarilmagan'}</span></p>
+            <button class="ep-btn" data-test="${s.id}">${doneTest?'Qayta ishlash':'Testni boshlash'}</button></article>`;
+        }).join('')}</div>`);
+      dv.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>startTest(b.dataset.test));
+      return;
     } else if (page === 'homework') {
-      shell(page, `${title('Uy vazifalari','Mavzular bo‘yicha mustaqil mashqlar')}
-        ${lessons.map(x=>{const L=DEMO_LESSONS[x[0]];return `<section class="ep-panel" style="margin-bottom:12px"><h3>${safe(x[1])}</h3><p>${safe(L.task)}</p><button class="ep-btn" data-lesson="${x[0]}">Mavzuni o‘rganish</button></section>`}).join('')}
-        <div class="ep-notice">Bu mashqlar mustaqil shug‘ullanish uchun. Hozircha javoblarni serverga topshirish va o‘qituvchi tekshiruvi funksiyasi ulanmagan.</div>`);
+      const hwR = await api('homework');
+      const submitted = {};
+      (hwR.homework||[]).forEach(h => submitted[h.lesson] = h);
+      shell(page, `${title('Uy vazifalari','Mavzu bo‘yicha javobingizni yozib topshiring — Super Admin baholaydi')}
+        ${lessons.map(x=>{
+          const L=LESSON_MAP[x[0]]; const h=submitted[x[0]];
+          const status = h ? (h.grade ? `<span class="ep-badge">Baho: ${h.grade}/5</span>` : `<span class="ep-badge gray">Tekshirilmoqda</span>`) : '';
+          return `<section class="ep-panel" style="margin-bottom:12px"><div class="ep-title" style="margin-bottom:10px"><div><h3 style="margin:0">${safe(x[1])}</h3><p style="margin:4px 0 0">${safe(L.task)}</p></div>${status}</div>
+            ${h&&h.grade&&h.feedback?`<div class="ep-notice"><b>Izoh:</b> ${safe(h.feedback)}</div>`:''}
+            <form class="ep-form" data-hw="${x[0]}" style="max-width:none"><textarea name="answer" maxlength="2000" placeholder="Javobingizni yozing..." required>${safe(h?h.answer:'')}</textarea><div><button class="ep-btn" type="submit">${h?'Qayta topshirish':'Topshirish'}</button> <span class="ep-hwmsg" style="font-size:12px;color:var(--mute)"></span></div></form>
+          </section>`;
+        }).join('')}`);
+      dv.querySelectorAll('[data-hw]').forEach(f => f.onsubmit = async e => {
+        e.preventDefault();
+        const lesson = f.dataset.hw, answer = String(new FormData(f).get('answer')||'').trim();
+        const msg = f.querySelector('.ep-hwmsg');
+        const r = await api('homework', { lesson, answer });
+        if (r.error) { msg.textContent = r.error; msg.style.color='#c74747'; return; }
+        msg.textContent = 'Topshirildi ✓ Super Admin tekshiradi.'; msg.style.color='var(--teal)';
+      });
+    } else if (page === 'messages') {
+      return studentMessagesPage();
+    } else if (page === 'notifications') {
+      return studentNotificationsPage();
     } else if (page === 'tutor') {
       shell(page, `${title('AI repetitor','Maktab fanlari bo‘yicha savolingizni yuboring')}
         <section class="ep-panel"><div id="epChatLog" style="min-height:170px;max-height:350px;overflow:auto"><div class="ep-notice">Salom, ${safe(me.first)}! Qaysi mavzuni tushuntirib beray?</div></div>
@@ -455,14 +593,15 @@
       $('#epChat').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),q=String(f.get('message')||'');const log=$('#epChatLog');log.insertAdjacentHTML('beforeend',`<div class="ep-notice" style="margin-left:15%"><b>Siz:</b> ${safe(q)}</div><div class="ep-notice" id="epWait">EduAI javob tayyorlamoqda...</div>`);e.target.reset();const r=await api('chat',{message:q});const wait=$('#epWait');if(wait)wait.outerHTML=`<div class="ep-notice"><b>EduAI:</b><br>${safe(r.reply||r.error||'AI xizmati hozircha ulanmagan.')}</div>`;log.scrollTop=log.scrollHeight;};
     } else if (page === 'results') {
       shell(page, `${title('Natijalarim','O‘zingiz bajargan darslar va o‘quv progressi')}
-        <div class="ep-stats">${stat('📈',pct+'%','Umumiy progress')}${stat('✓',done,'Bajarilgan darslar')}${stat('⌛',lessons.length-done,'Qolgan darslar')}${stat('📝',progress.test?'1':'0','Testlar')}</div>
+        <div class="ep-stats">${stat('📈',pct+'%','Umumiy progress')}${stat('✓',done,'Bajarilgan darslar')}${stat('⌛',lessons.length-done,'Qolgan darslar')}${stat('📝',testsDone(),'Testlar')}</div>
         <div class="ep-list">${progressRows()}</div>`);
     } else if (page === 'achievements') {
       const awards = [
         ['🌱','Birinchi qadam','Birinchi darsni yakunlang',done>=1],
         ['📚','Bilim izlovchi','3 ta darsni yakunlang',done>=3],
         ['🔥','Faol o‘quvchi','Barcha mavjud darslarni yakunlang',done===lessons.length],
-        ['🧠','Sinovdan o‘tdi','Kirish testini bajaring',!!progress.test]
+        ['🧠','Sinovdan o‘tdi','Kamida bitta fan testini bajaring',testsDone()>=1],
+        ['🎯','Bilimdon','Uchta fan testini bajaring',testsDone()>=3]
       ];
       shell(page, `${title('Yutuqlarim','O‘qish davomida qo‘lga kiritgan natijalaringiz')}
         <div class="ep-subjects">${awards.map(a=>`<article class="ep-subject" style="opacity:${a[3]?1:.55}"><span class="bigico">${a[0]}</span><h3>${a[1]}</h3><p>${a[2]}</p><p style="margin-top:10px"><span class="ep-badge ${a[3]?'':'gray'}">${a[3]?'Qo‘lga kiritildi':'Hali olinmagan'}</span></p></article>`).join('')}</div>`);
@@ -473,26 +612,59 @@
     dv.querySelectorAll('[data-lesson]').forEach(b=>b.onclick=()=>openLesson(b.dataset.lesson));
   }
 
-  function openLesson(id) {
-    const L=DEMO_LESSONS[id];
+  // Fan darslarini ro'yxat qilib ko'rsatadi.
+  function openSubject(sid) {
+    const s = SUBJECTS.find(x => x.id === sid);
+    if (!s) return;
+    shell('subjects', `${title(s.icon + ' ' + s.name, 'Fan darslari — birini tanlang')}
+      <button class="ep-btn secondary" id="epSubBack" style="margin-bottom:12px">← Fanlarga qaytish</button>
+      <div class="ep-list">${s.lessons.map(l => row(safe(l.title), safe(l.grade), `<button class="ep-btn" data-lesson="${l.id}">${progress[l.id]?'Takrorlash':'Boshlash'}</button>`, progress[l.id]?'<span class="ep-badge">Bajarildi</span>':'')).join('')}</div>`);
+    $('#epSubBack').onclick = () => show('subjects');
+    dv.querySelectorAll('[data-lesson]').forEach(b => b.onclick = () => openLesson(b.dataset.lesson, sid));
+  }
+
+  // Dars kontentini ochadi. backTo — yakunlagandan keyin qayerga qaytish.
+  function openLesson(id, backTo) {
+    const L=LESSON_MAP[id];
     if(!L)return;
-    shell('lessons', `${title(L.title,L.subject)}
-      <section class="ep-panel"><div class="lesson-body">${L.body}</div><div class="ep-notice"><b>Mustaqil mashq:</b><br>${safe(L.task)}</div><button class="ep-btn teal" id="epComplete">Darsni yakunladim ✓</button></section>`);
-    $('#epComplete').onclick=async()=>{const r=await api('progress',{lesson:id,done:true});if(r.error){alert(r.error);return;}await loadBase();show('lessons');};
+    const back = backTo ? () => openSubject(backTo) : () => show('lessons');
+    shell(backTo?'subjects':'lessons', `${title(L.title,L.subject)}
+      <button class="ep-btn secondary" id="epLsBack" style="margin-bottom:12px">← Orqaga</button>
+      <section class="ep-panel"><div class="lesson-body">${L.body}</div><div class="ep-notice"><b>Mustaqil mashq:</b><br>${safe(L.task)}</div><button class="ep-btn teal" id="epComplete">Darsni yakunladim ✓</button> <span id="epLsMsg" style="font-size:12px;color:var(--teal)"></span></section>`);
+    $('#epLsBack').onclick = back;
+    $('#epComplete').onclick=async()=>{const r=await api('progress',{lesson:id,done:true});if(r.error){alert(r.error);return;}await loadBase();$('#epLsMsg').textContent='Dars bajarildi ✓';};
+  }
+
+  // Tanlangan fan testini boshlaydi.
+  function startTest(sid) {
+    const s = SUBJECTS.find(x => x.id === sid);
+    quizSubject = s;
+    quizQuestions = (TESTS[sid] || []).slice();
+    quizIndex = 0; quizScore = 0;
+    if (!quizQuestions.length) { show('tests'); return; }
+    shell('tests', `${title((s?s.icon+' ':'') + (s?s.name:'') + ' testi', 'Har bir savolga javob bering')}
+      <button class="ep-btn secondary" id="epTestBack" style="margin-bottom:12px">← Testlarga qaytish</button>
+      <div class="ep-panel" id="epQuiz"></div>`);
+    $('#epTestBack').onclick = () => show('tests');
+    quizRender();
   }
 
   function quizRender() {
     const box=$('#epQuiz');
     if(!box)return;
+    const sid = quizSubject ? quizSubject.id : null;
+    const name = quizSubject ? quizSubject.name : 'Test';
     if(quizIndex>=quizQuestions.length){
       const pctScore=Math.round(quizScore/quizQuestions.length*100);
-      box.innerHTML=`<h3>Test yakunlandi!</h3><div class="ep-stat" style="margin:15px 0"><strong>${quizScore} / ${quizQuestions.length}</strong><small>${pctScore}% to‘g‘ri javob</small></div><p>${pctScore>=75?'Ajoyib natija! Shu tempda davom eting.':'Yaxshi harakat! Mavzularni yana bir bor takrorlang.'}</p><button class="ep-btn" id="epAgain">Qayta topshirish</button>`;
-      api('progress',{lesson:'test',done:true}).then(()=>loadBase());
-      $('#epAgain').onclick=()=>{quizIndex=0;quizScore=0;show('tests')};
+      box.innerHTML=`<h3>Test yakunlandi!</h3><div class="ep-stat" style="margin:15px 0"><strong>${quizScore} / ${quizQuestions.length}</strong><small>${pctScore}% to‘g‘ri javob · ${safe(name)}</small></div><p>${pctScore>=75?'Ajoyib natija! Shu tempda davom eting.':pctScore>=50?'Yaxshi harakat! Mavzularni yana takrorlang.':'Bu fanni qaytadan o‘rganib chiqing — darslar bo‘limida bor.'}</p><button class="ep-btn" id="epAgain">Qayta ishlash</button> <button class="ep-btn secondary" id="epAllTests">Boshqa testlar</button>`;
+      // Natijani saqlaymiz: test_<fan>. Faqat 50%+ bo'lsa "bajarilgan" deb belgilaymiz.
+      if (sid && pctScore >= 50) api('progress',{lesson:'test_'+sid,done:true}).then(()=>loadBase());
+      $('#epAgain').onclick=()=>startTest(sid);
+      $('#epAllTests').onclick=()=>show('tests');
       return;
     }
     const q=quizQuestions[quizIndex];
-    box.innerHTML=`<div class="ep-progress"><i style="width:${quizIndex/quizQuestions.length*100}%"></i></div><small>${quizIndex+1} / ${quizQuestions.length} · ${q.subject}</small><h3 style="margin-top:14px">${q.q}</h3>${q.o.map((o,i)=>`<button class="ep-quiz-opt" data-answer="${i}">${safe(o)}</button>`).join('')}`;
+    box.innerHTML=`<div class="ep-progress"><i style="width:${quizIndex/quizQuestions.length*100}%"></i></div><small>${quizIndex+1} / ${quizQuestions.length} · ${safe(name)}</small><h3 style="margin-top:14px">${safe(q.q)}</h3>${q.o.map((o,i)=>`<button class="ep-quiz-opt" data-answer="${i}">${safe(o)}</button>`).join('')}`;
     box.querySelectorAll('[data-answer]').forEach(b=>b.onclick=()=>{
       const chosen=Number(b.dataset.answer);
       if(chosen===q.a)quizScore++;
@@ -502,11 +674,107 @@
     });
   }
 
+  // ---------- Xabarlar (admin ↔ o‘quvchi) ----------
+  function renderMessages(logEl, messages, mineRole) {
+    logEl.innerHTML = messages.map(m => {
+      const mine = m.sender_role === mineRole;
+      return `<div class="ep-bubble ${mine?'me':'them'}">${safe(m.body)}<small>${date(m.created_at)}${mine&&m.read_at?' · o‘qildi':''}</small></div>`;
+    }).join('') || `<div class="ep-empty">Hozircha xabarlar yo‘q. Birinchi xabarni yozing.</div>`;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  async function studentMessagesPage() {
+    shell('messages', `${title('Xabarlar','Super Admin bilan shaxsiy yozishmalar')}
+      <section class="ep-panel"><div class="ep-chat">
+        <div class="ep-chat-log" id="epMsgLog"><div class="ep-empty">Yuklanmoqda...</div></div>
+        <form class="ep-chat-form" id="epMsgForm"><input name="message" maxlength="2000" placeholder="Xabar yozing..." autocomplete="off" required><button class="ep-btn" type="submit">Yuborish</button></form>
+      </div></section>`);
+    const log = $('#epMsgLog');
+    const load = async () => {
+      const r = await api('messages');
+      if (r.error) { log.innerHTML = `<div class="ep-empty">${safe(r.error)}</div>`; return; }
+      renderMessages(log, r.messages || [], 's');
+      await api('messages/read', {});
+      refreshBadges();
+    };
+    await load();
+    $('#epMsgForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = new FormData(e.target), msg = String(f.get('message')||'').trim();
+      if (!msg) return;
+      e.target.reset();
+      const r = await api('messages', { message: msg });
+      if (r.error) { alert(r.error); return; }
+      await load();
+    };
+  }
+
+  async function adminMessagesPage(studentPhone) {
+    const r = await api('messages');
+    if (r.error) { shell('messages', `${title('Xabarlar','O‘quvchilar bilan yozishmalar')}<div class="ep-empty">${safe(r.error)}</div>`); return; }
+    const convos = r.conversations || [];
+    if (!studentPhone && convos.length) studentPhone = convos[0].student_phone;
+
+    const list = convos.length ? convos.map(c => `
+      <div class="ep-row ep-convo" data-convo="${c.student_phone}">
+        <div><b>${safe(c.first)} ${safe(c.last)}</b><small>${safe((c.last_message||'').slice(0,46))} · ${date(c.last_message_at)}</small></div>
+        <div>${c.unread?`<span class="ep-badge" style="background:#e4484d;color:#fff">${c.unread}</span>`:''}</div>
+      </div>`).join('') : empty('Hozircha o‘quvchilardan xabar kelmagan.');
+
+    shell('messages', `${title('Xabarlar','O‘quvchilar bilan shaxsiy yozishmalar')}
+      <div class="ep-grid2" style="grid-template-columns:1fr 1.4fr;align-items:start">
+        <section class="ep-panel"><h3>Suhbatlar</h3><div class="ep-list" id="epConvos">${list}</div></section>
+        <section class="ep-panel" id="epThread"><div class="ep-empty">O‘quvchini tanlang.</div></section>
+      </div>`);
+
+    dv.querySelectorAll('[data-convo]').forEach(b => b.onclick = () => openAdminThread(b.dataset.convo));
+    if (studentPhone) openAdminThread(studentPhone);
+  }
+
+  async function openAdminThread(studentPhone) {
+    const box = $('#epThread');
+    if (!box) return;
+    box.innerHTML = `<div class="ep-empty">Yuklanmoqda...</div>`;
+    const r = await api('admin/messages/' + studentPhone);
+    if (r.error) { box.innerHTML = `<div class="ep-empty">${safe(r.error)}</div>`; return; }
+    const name = `${safe(r.student.first)} ${safe(r.student.last)}`;
+    box.innerHTML = `<h3>${name}</h3><div class="ep-chat">
+      <div class="ep-chat-log" id="epAdLog"></div>
+      <form class="ep-chat-form" id="epAdForm"><input name="message" maxlength="2000" placeholder="Javob yozing..." autocomplete="off" required><button class="ep-btn" type="submit">Yuborish</button></form>
+    </div>`;
+    renderMessages($('#epAdLog'), r.messages || [], 'a');
+    await api('messages/read', { studentPhone });
+    refreshBadges();
+    $('#epAdForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = new FormData(e.target), msg = String(f.get('message')||'').trim();
+      if (!msg) return;
+      e.target.reset();
+      const sr = await api('messages', { studentPhone, message: msg });
+      if (sr.error) { alert(sr.error); return; }
+      const rr = await api('admin/messages/' + studentPhone);
+      renderMessages($('#epAdLog'), rr.messages || [], 'a');
+    };
+  }
+
+  // ---------- Bildirishnomalar (o‘quvchi) ----------
+  async function studentNotificationsPage() {
+    shell('notifications', `${title('Bildirishnomalar','Baholar, xabarlar va e’lonlar')}<div id="epNotif"><div class="ep-empty">Yuklanmoqda...</div></div>`);
+    const r = await api('notifications');
+    const box = $('#epNotif');
+    if (r.error) { box.innerHTML = `<div class="ep-empty">${safe(r.error)}</div>`; return; }
+    const icon = k => k==='grade'?'🏅':k==='message'?'✉️':k==='admin'?'📢':'🔔';
+    box.innerHTML = (r.notifications||[]).map(n => `<div class="ep-notice" style="${n.read_at?'':'border-color:var(--blue)'}"><b>${icon(n.kind)} ${safe(n.text)}</b><small>${date(n.created_at)}${n.read_at?'':' · yangi'}</small></div>`).join('') || empty('Yangi bildirishnomalar yo‘q.');
+    await api('notifications/read', {});
+    refreshBadges();
+  }
+
   window.dash = async function() {
     if(!dlg.open)dlg.showModal();
     if(!(await loadBase()))return auth();
     lg.textContent=me.role==='a'?'Super Admin':me.first;
     await show('home');
+    startBadgePolling();
   };
 
   const originalClick = lg.onclick;
