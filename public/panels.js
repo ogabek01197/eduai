@@ -7,9 +7,34 @@
   const date = v => v ? new Date(Number(v)).toLocaleString('uz-UZ') : '—';
   // Barcha o'quv kontenti content.js'dan keladi.
   const C = window.EduContent || { SUBJECTS: [], TESTS: {}, LESSON_MAP: {}, LESSON_LIST: [] };
-  const SUBJECTS = C.SUBJECTS, TESTS = C.TESTS, LESSON_MAP = C.LESSON_MAP;
-  // lessons: [id, title, "Fan · sinf"] — eski kod shu formatni kutadi.
-  const lessons = C.LESSON_LIST;
+  const TESTS = C.TESTS;
+  // Bazadagi (content.js) darslarning chuqur nusxasi — admin darslari shunga qo'shiladi.
+  const BASE_SUBJECTS = C.SUBJECTS.map(s => ({ ...s, lessons: s.lessons.slice() }));
+  // Quyidagilar admin darslari bilan birga qayta quriladi (mergeLessons).
+  let SUBJECTS = C.SUBJECTS;
+  let LESSON_MAP = C.LESSON_MAP;
+  let lessons = C.LESSON_LIST;   // [id, title, "Fan · sinf"]
+  let adminLessons = [];         // admin qo'shgan darslar (serverdan)
+
+  // Baza + admin darslarini birlashtirib, SUBJECTS/LESSON_MAP/lessons ni qayta quradi.
+  function mergeLessons() {
+    const subs = BASE_SUBJECTS.map(s => ({ ...s, lessons: s.lessons.slice() }));
+    const byId = {};
+    subs.forEach(s => s.lessons.forEach(l => byId[s.id] = s));
+    adminLessons.forEach(a => {
+      const sub = subs.find(s => s.id === a.subject);
+      if (!sub) return;
+      sub.lessons.push({ id: a.id, title: a.title, grade: a.grade || '', body: a.body, task: a.task || '', video: a.video || '', admin: true });
+    });
+    SUBJECTS = subs;
+    LESSON_MAP = {};
+    lessons = [];
+    subs.forEach(s => s.lessons.forEach(ls => {
+      LESSON_MAP[ls.id] = { ...ls, subjectId: s.id, subjectName: s.name, icon: s.icon, subject: `${s.name}${ls.grade ? ' · ' + ls.grade : ''}` };
+      lessons.push([ls.id, ls.title, `${s.name}${ls.grade ? ' · ' + ls.grade : ''}`]);
+    }));
+  }
+  mergeLessons();
   let current = 'home';
   let cache = {};
   let child = null;
@@ -30,6 +55,7 @@
       ['students','🎓','O‘quvchilar'],
       ['parents','♧','Ota-onalar'],
       ['subjects','▤','Fanlar va darslar'],
+      ['addlesson','➕','Dars qo‘shish'],
       ['homework','✎','Uy vazifalari'],
       ['messages','✉','Xabarlar'],
       ['tests','✓','Testlar'],
@@ -235,6 +261,12 @@
     me = j.user;
     child = j.child || j.user;
     progress = j.progress || {};
+    // Admin qo'shgan darslarni yuklab, baza darslariga qo'shamiz.
+    try {
+      const lr = await api('lessons');
+      adminLessons = (lr && !lr.error && Array.isArray(lr.lessons)) ? lr.lessons : [];
+    } catch { adminLessons = []; }
+    mergeLessons();
     return true;
   }
 
@@ -428,9 +460,13 @@
       });
     } else if (page === 'messages') {
       return adminMessagesPage();
+    } else if (page === 'addlesson') {
+      return adminLessonsPage();
     } else if (page === 'subjects') {
-      shell(page, `${title('Fanlar va darslar','Platformada mavjud darslar va o‘quvchilarga e’lon yuborish')}
-        <div class="ep-subjects">${lessons.map((x,i)=>`<article class="ep-subject"><span class="bigico">${['➗','🚀','🔤','📐'][i%4]}</span><h3>${safe(x[2])}</h3><p>${safe(x[1])}</p><p style="margin-top:10px"><span class="ep-badge">Faol dars</span></p></article>`).join('')}</div>
+      shell(page, `${title('Fanlar va darslar','Har fandagi darslar — baza va siz qo‘shganlar')}
+        <div style="margin-bottom:14px"><button class="ep-btn" data-go="addlesson">➕ Yangi dars qo‘shish</button></div>
+        ${SUBJECTS.map(s=>`<section class="ep-panel" style="margin-bottom:12px"><h3>${s.icon} ${safe(s.name)} <span class="ep-badge gray" style="margin-left:6px">${s.lessons.length} dars</span></h3>
+          <div class="ep-list">${s.lessons.map(l=>row(safe(l.title)+(l.video?' 🎥':'')+(l.admin?' <span class="ep-badge blue">qo‘shilgan</span>':''),safe(l.grade||'—'),'',l.admin?`<button class="ep-btn danger" data-del="${l.id}">O‘chirish</button>`:'<span class="ep-badge">Baza</span>')).join('')}</div></section>`).join('')}
         <section class="ep-panel" style="margin-top:14px"><h3>Barcha o‘quvchilarga e’lon</h3><form class="ep-form" id="epBroadcast" style="max-width:none"><textarea name="text" maxlength="500" placeholder="Masalan: Ertaga yangi matematika darsi qo‘shiladi." required></textarea><div><button class="ep-btn" type="submit">E’lon yuborish</button> <span id="epBcMsg" style="font-size:12px;color:var(--mute)"></span></div></form></section>`);
       $('#epBroadcast').onsubmit = async e => {
         e.preventDefault();
@@ -440,6 +476,12 @@
         if (r.error) { msg.textContent=r.error; msg.style.color='#c74747'; return; }
         e.target.reset(); msg.textContent=`${r.count} ta o‘quvchiga yuborildi ✓`; msg.style.color='var(--teal)';
       };
+      dv.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+        if(!confirm('Shu darsni o‘chirasizmi?'))return;
+        const r=await api('admin/lessons/'+b.dataset.del,null,'DELETE');
+        if(r.error){alert(r.error);return;}
+        await loadBase(); show('subjects');
+      });
     } else if (page === 'tests') {
       shell(page, `${title('Testlar boshqaruvi','Diagnostika testlari va natijalar')}
         ${row('Kirish diagnostikasi','4 ta savol · matematika, fizika, ona tili, geometriya','','<span class="ep-badge">Mavjud</span>')}
@@ -619,7 +661,7 @@
     if (!s) return;
     shell('subjects', `${title(s.icon + ' ' + s.name, 'Fan darslari — birini tanlang')}
       <button class="ep-btn secondary" id="epSubBack" style="margin-bottom:12px">← Fanlarga qaytish</button>
-      <div class="ep-list">${s.lessons.map(l => row(safe(l.title), safe(l.grade), `<button class="ep-btn" data-lesson="${l.id}">${progress[l.id]?'Takrorlash':'Boshlash'}</button>`, progress[l.id]?'<span class="ep-badge">Bajarildi</span>':'')).join('')}</div>`);
+      <div class="ep-list">${s.lessons.map(l => row(safe(l.title)+(l.video?' 🎥':''), safe(l.grade||'—'), `<button class="ep-btn" data-lesson="${l.id}">${progress[l.id]?'Takrorlash':'Boshlash'}</button>`, progress[l.id]?'<span class="ep-badge">Bajarildi</span>':'')).join('')}</div>`);
     $('#epSubBack').onclick = () => show('subjects');
     dv.querySelectorAll('[data-lesson]').forEach(b => b.onclick = () => openLesson(b.dataset.lesson, sid));
   }
@@ -629,9 +671,13 @@
     const L=LESSON_MAP[id];
     if(!L)return;
     const back = backTo ? () => openSubject(backTo) : () => show('lessons');
+    // Video darslik: faqat ishonchli https embed manzilidan iframe chiqaramiz.
+    const vid = L.video && /^https:\/\//i.test(L.video)
+      ? `<div style="position:relative;padding-top:56.25%;margin-bottom:14px;border-radius:12px;overflow:hidden;background:#000"><iframe src="${safe(L.video)}" style="position:absolute;inset:0;width:100%;height:100%;border:0" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`
+      : '';
     shell(backTo?'subjects':'lessons', `${title(L.title,L.subject)}
       <button class="ep-btn secondary" id="epLsBack" style="margin-bottom:12px">← Orqaga</button>
-      <section class="ep-panel"><div class="lesson-body">${L.body}</div><div class="ep-notice"><b>Mustaqil mashq:</b><br>${safe(L.task)}</div><button class="ep-btn teal" id="epComplete">Darsni yakunladim ✓</button> <span id="epLsMsg" style="font-size:12px;color:var(--teal)"></span></section>`);
+      <section class="ep-panel">${vid}<div class="lesson-body">${L.body}</div>${L.task?`<div class="ep-notice"><b>Mustaqil mashq:</b><br>${safe(L.task)}</div>`:''}<button class="ep-btn teal" id="epComplete">Darsni yakunladim ✓</button> <span id="epLsMsg" style="font-size:12px;color:var(--teal)"></span></section>`);
     $('#epLsBack').onclick = back;
     $('#epComplete').onclick=async()=>{const r=await api('progress',{lesson:id,done:true});if(r.error){alert(r.error);return;}await loadBase();$('#epLsMsg').textContent='Dars bajarildi ✓';};
   }
@@ -768,6 +814,34 @@
     box.innerHTML = (r.notifications||[]).map(n => `<div class="ep-notice" style="${n.read_at?'':'border-color:var(--blue)'}"><b>${icon(n.kind)} ${safe(n.text)}</b><small>${date(n.created_at)}${n.read_at?'':' · yangi'}</small></div>`).join('') || empty('Yangi bildirishnomalar yo‘q.');
     await api('notifications/read', {});
     refreshBadges();
+  }
+
+  // ---------- Admin: yangi dars / video darslik qo'shish ----------
+  async function adminLessonsPage() {
+    const subjOpts = BASE_SUBJECTS.map(s=>`<option value="${s.id}">${s.icon} ${safe(s.name)}</option>`).join('');
+    shell('addlesson', `${title('Dars qo‘shish','Yangi matnli yoki video darslik yarating — barcha o‘quvchilarga ko‘rinadi')}
+      <section class="ep-panel"><form class="ep-form" id="epLessonForm" style="max-width:640px">
+        <label>Fan<select name="subject" required>${subjOpts}</select></label>
+        <label>Dars nomi<input name="title" maxlength="120" placeholder="Masalan: Kvadrat tenglamalar" required></label>
+        <label>Sinf / daraja<input name="grade" maxlength="40" placeholder="Masalan: 8-sinf"></label>
+        <label>Video havolasi (ixtiyoriy)<input name="video" maxlength="500" placeholder="YouTube havolasi: https://youtu.be/..."></label>
+        <label>Dars matni<textarea name="body" maxlength="8000" style="min-height:140px" placeholder="Dars tushuntirishini yozing. HTML teglardan (<b>, <p>, <h4>) foydalanishingiz mumkin." required></textarea></label>
+        <label>Mustaqil mashq (ixtiyoriy)<input name="task" maxlength="1000" placeholder="O‘quvchiga beriladigan topshiriq"></label>
+        <div><button class="ep-btn" type="submit">Darsni saqlash</button> <span id="epLsnMsg" style="font-size:13px;color:var(--mute)"></span></div>
+      </form></section>
+      <div class="ep-notice" style="margin-top:14px">💡 Video uchun YouTube havolasini qo‘ying — platforma uni avtomatik dars ichida ko‘rsatadi. Qo‘shilgan darslar “Fanlar va darslar” bo‘limida ko‘rinadi va o‘chirilishi mumkin.</div>`);
+    $('#epLessonForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const msg = $('#epLsnMsg');
+      const data = { subject:f.get('subject'), title:f.get('title'), grade:f.get('grade'), video:f.get('video'), body:f.get('body'), task:f.get('task') };
+      msg.textContent='Saqlanmoqda...'; msg.style.color='var(--mute)';
+      const r = await api('admin/lessons', data);
+      if (r.error) { msg.textContent=r.error; msg.style.color='#c74747'; return; }
+      e.target.reset();
+      msg.textContent='Dars saqlandi ✓ O‘quvchilar endi ko‘radi.'; msg.style.color='var(--teal)';
+      await loadBase();
+    };
   }
 
   window.dash = async function() {

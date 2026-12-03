@@ -401,7 +401,7 @@ if(k!==x.a)b.classList.add('no');
 setTimeout(()=>{qi++;showQ()},900)})}
 showQ();
 const dlg=document.getElementById('dlg'),dv=document.getElementById('dv'),lg=document.getElementById('lg');let me=null,mode='in';
-const api=async(p,b)=>{try{const r=await fetch('/api/'+p,{method:b?'POST':'GET',headers:b?{'Content-Type':'application/json'}:{},body:b?JSON.stringify(b):undefined,credentials:'same-origin'});const j=await r.json().catch(()=>({}));return r.ok?j:{error:j.error||'Xatolik yuz berdi.'}}catch(e){return{error:'Server bilan aloqa yo‘q. Internetni tekshiring.'}}};
+const api=async(p,b,method)=>{try{const m=method||(b?'POST':'GET');const r=await fetch('/api/'+p,{method:m,headers:b?{'Content-Type':'application/json'}:{},body:b?JSON.stringify(b):undefined,credentials:'same-origin'});const j=await r.json().catch(()=>({}));return r.ok?j:{error:j.error||'Xatolik yuz berdi.'}}catch(e){return{error:'Server bilan aloqa yo‘q. Internetni tekshiring.'}}};
 const fmt=p=>`+998 ${p.slice(0,2)} ${p.slice(2,5)} ${p.slice(5,7)} ${p.slice(7)}`;
 const LES=[['test','Kirish testi','Diagnostika'],['m1','Tenglamalar: ax + b = c','Matematika'],['f1','Tezlik: v = s / t','Fizika'],['o1','Unli va undosh tovushlar','Ona tili'],['g1','Kvadrat perimetri','Geometriya']];
 const DEMO_LESSONS={

@@ -1,7 +1,7 @@
 const express = require('express'), crypto = require('crypto'), fs = require('fs'), path = require('path');
 const app = express();
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '10kb' }));
+app.use(express.json({ limit: '64kb' }));
 
 const PROD = process.env.NODE_ENV === 'production';
 const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -40,7 +40,17 @@ if (process.env.DATABASE_URL) {
         created_at bigint not null,
         read_at bigint
       );
-      create index if not exists notifications_phone_idx on notifications(phone, created_at desc)`),
+      create index if not exists notifications_phone_idx on notifications(phone, created_at desc);
+      create table if not exists lessons(
+        id text primary key,
+        subject text not null,
+        title text not null,
+        grade text,
+        body text not null,
+        task text,
+        video text,
+        created_at bigint not null
+      )`),
     user: async p => (await pool.query('select * from users where phone=$1', [p])).rows[0],
     add: u => pool.query('insert into users(phone,role,first,last,hash,code,child) values($1,$2,$3,$4,$5,$6,$7)', [u.phone, u.role, u.first, u.last, u.hash, u.code || null, u.child || null]),
     admin: u => pool.query(
@@ -73,14 +83,21 @@ if (process.env.DATABASE_URL) {
     notify: async (phone, kind, text) => (await pool.query('insert into notifications(phone,kind,text,created_at) values($1,$2,$3,$4) returning *', [phone, kind, text, Date.now()])).rows[0],
     notifList: async phone => (await pool.query('select * from notifications where phone=$1 order by created_at desc limit 50', [phone])).rows,
     notifUnread: async phone => +(await pool.query('select count(*) from notifications where phone=$1 and read_at is null', [phone])).rows[0].count,
-    notifMarkRead: phone => pool.query('update notifications set read_at=$2 where phone=$1 and read_at is null', [phone, Date.now()])
+    notifMarkRead: phone => pool.query('update notifications set read_at=$2 where phone=$1 and read_at is null', [phone, Date.now()]),
+    // ---- Admin qo'shgan darslar ----
+    lessonList: async () => (await pool.query('select * from lessons order by created_at desc')).rows,
+    lessonSave: l => pool.query(
+      `insert into lessons(id,subject,title,grade,body,task,video,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)
+       on conflict(id) do update set subject=excluded.subject,title=excluded.title,grade=excluded.grade,body=excluded.body,task=excluded.task,video=excluded.video`,
+      [l.id, l.subject, l.title, l.grade, l.body, l.task, l.video, Date.now()]),
+    lessonDelete: id => pool.query('delete from lessons where id=$1', [id])
   };
 } else {
   const F = process.env.DATA_FILE || path.join(__dirname, 'data.json');
-  let D = { u: {}, p: {}, g: {}, hw: {}, nt: {}, hwSeq: 0, ntSeq: 0 };
+  let D = { u: {}, p: {}, g: {}, hw: {}, nt: {}, ls: {}, hwSeq: 0, ntSeq: 0 };
   try { D = JSON.parse(fs.readFileSync(F)); } catch {}
   D.g = D.g || {}; D.u = D.u || {}; D.p = D.p || {};
-  D.hw = D.hw || {}; D.nt = D.nt || {}; D.hwSeq = D.hwSeq || 0; D.ntSeq = D.ntSeq || 0;
+  D.hw = D.hw || {}; D.nt = D.nt || {}; D.ls = D.ls || {}; D.hwSeq = D.hwSeq || 0; D.ntSeq = D.ntSeq || 0;
   const w = () => fs.writeFileSync(F, JSON.stringify(D));
   db = {
     init: async () => {},
@@ -110,7 +127,11 @@ if (process.env.DATABASE_URL) {
     notify: async (phone, kind, text) => { const id = ++D.ntSeq; D.nt[id] = { id, phone, kind, text, created_at: Date.now(), read_at: null }; w(); return D.nt[id]; },
     notifList: async phone => Object.values(D.nt).filter(n => n.phone === phone).sort((a,b)=>b.created_at-a.created_at).slice(0, 50),
     notifUnread: async phone => Object.values(D.nt).filter(n => n.phone === phone && !n.read_at).length,
-    notifMarkRead: async phone => { Object.values(D.nt).forEach(n => { if (n.phone === phone && !n.read_at) n.read_at = Date.now(); }); w(); }
+    notifMarkRead: async phone => { Object.values(D.nt).forEach(n => { if (n.phone === phone && !n.read_at) n.read_at = Date.now(); }); w(); },
+    // ---- Admin qo'shgan darslar ----
+    lessonList: async () => Object.values(D.ls).sort((a,b)=>b.created_at-a.created_at),
+    lessonSave: async l => { D.ls[l.id] = { ...D.ls[l.id], ...l, created_at: D.ls[l.id]?.created_at || Date.now() }; w(); },
+    lessonDelete: async id => { delete D.ls[id]; w(); }
   };
 }
 
@@ -342,6 +363,57 @@ app.post('/api/admin/notify', wrap(async (q, s) => {
     for (const st of students) { await db.notify(st.phone, 'admin', text); count++; }
   }
   s.json({ ok: true, count });
+}));
+
+
+// ---------- Admin qo'shgan darslar (video darsliklar ham) ----------
+const SUBJECT_IDS = ['math','phys','uzb','geom','bio','hist','eng'];
+// YouTube havolasidan embed manzilini ajratib oladi; bo'lmasa to'g'ridan-to'g'ri qaytaradi.
+function cleanVideo(v) {
+  v = String(v || '').trim().slice(0, 500);
+  if (!v) return '';
+  if (!/^https:\/\//i.test(v)) return '';
+  const yt = v.match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([\w-]{6,20})/);
+  if (yt) return 'https://www.youtube.com/embed/' + yt[1];
+  return v;
+}
+
+// Barcha foydalanuvchilar admin qo'shgan darslarni ko'radi.
+app.get('/api/lessons', wrap(async (q, s) => {
+  const p = session(q), u = p && await db.user(p);
+  if (!u) return s.status(401).json({ error: 'Kirilmagan' });
+  s.json({ lessons: await db.lessonList() });
+}));
+
+// Admin yangi dars qo'shadi yoki tahrirlaydi.
+app.post('/api/admin/lessons', wrap(async (q, s) => {
+  const p = session(q), u = p && await db.user(p);
+  if (!u || u.role !== 'a') return s.status(403).json({ error: 'Ruxsat yo‘q.' });
+  const b = q.body || {};
+  const subject = SUBJECT_IDS.includes(b.subject) ? b.subject : null;
+  if (!subject) return s.status(400).json({ error: 'Fan noto‘g‘ri tanlangan.' });
+  const title = String(b.title || '').trim().slice(0, 120);
+  const body = String(b.body || '').trim().slice(0, 8000);
+  if (!title || !body) return s.status(400).json({ error: 'Dars nomi va matnini kiriting.' });
+  const grade = String(b.grade || '').trim().slice(0, 40);
+  const task = String(b.task || '').trim().slice(0, 1000);
+  const video = cleanVideo(b.video);
+  // ID: mavjud bo'lsa o'sha, bo'lmasa yangi noyob ID (admin qo'shgan dars belgisi 'c').
+  let id = String(b.id || '').trim();
+  if (id) { if (!validLesson(id)) return s.status(400).json({ error: 'Noto‘g‘ri dars ID.' }); }
+  else id = 'c' + subject + '_' + crypto.randomBytes(4).toString('hex');
+  await db.lessonSave({ id, subject, title, grade, body, task, video });
+  s.json({ ok: true, id });
+}));
+
+// Admin darsni o'chiradi.
+app.delete('/api/admin/lessons/:id', wrap(async (q, s) => {
+  const p = session(q), u = p && await db.user(p);
+  if (!u || u.role !== 'a') return s.status(403).json({ error: 'Ruxsat yo‘q.' });
+  const id = String(q.params.id || '').trim();
+  if (!validLesson(id)) return s.status(400).json({ error: 'Noto‘g‘ri dars ID.' });
+  await db.lessonDelete(id);
+  s.json({ ok: true });
 }));
 
 
