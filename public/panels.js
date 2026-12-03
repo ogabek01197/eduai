@@ -62,7 +62,7 @@
 
   const style = document.createElement('style');
   style.textContent = `
-  #dlg{position:fixed;inset:0;margin:auto;width:min(1120px,calc(100vw - 24px));max-width:1120px;height:min(880px,calc(100dvh - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:22px;background:var(--card);overflow:hidden}
+  #dlg{position:fixed;inset:0;margin:auto;width:min(1280px,96vw);max-width:96vw;height:96vh;height:96svh;max-height:96svh;padding:0;border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden}
   #dlg::backdrop{background:rgba(8,13,35,.72);backdrop-filter:blur(5px)}
   #dv{padding:0!important;height:100%}
   .ep{display:grid;grid-template-columns:245px minmax(0,1fr);height:100%;min-height:0;background:var(--bg)}
